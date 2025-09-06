@@ -1,0 +1,314 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>DMG — Region Client</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      :root{
+        --bg0:#0a0e14; --bg1:#0c1118;
+        --line:#1e2a3a; --muted:#8aa2b6; --fg:#e7eef7; --fg2:#c6d6ea;
+        --accent:#6ee7ff; --accent2:#9acbff;
+        --panel:#121b27; --good:#71f6a3; --bad:#ff6b6b; --money:#ffd86b;
+      }
+      *{box-sizing:border-box}
+      html,body{height:100%}
+      body{
+        margin:0;color:var(--fg);
+        background:radial-gradient(1200px 700px at 70% -10%, #0f1720 0%, var(--bg0) 70%), linear-gradient(180deg,var(--bg1),var(--bg0));
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial;
+        overflow:hidden;
+      }
+      /* top HUD */
+      #hud{
+        height:56px; display:flex; align-items:center; gap:18px;
+        padding:10px 14px; border-bottom:1px solid var(--line);
+        background:linear-gradient(180deg, rgba(20,28,40,.95), rgba(20,28,40,.7));
+        position:relative; z-index:5;
+      }
+      .kv{display:flex;gap:8px;align-items:baseline}
+      .tag{font-size:12px;color:var(--muted);letter-spacing:.05em}
+      .val{font-size:14px;font-weight:700;color:var(--fg2)}
+      #right{margin-left:auto;display:flex;gap:12px;align-items:center}
+      input,button{
+        background:#111a24;border:1px solid var(--line);color:var(--fg);
+        padding:6px 10px;border-radius:10px
+      }
+      button{cursor:pointer}
+      #zoom{width:160px;appearance:none;height:6px;background:#0f1720;border:1px solid var(--line);border-radius:999px}
+      #zoom::-webkit-slider-thumb{appearance:none;width:16px;height:16px;border-radius:50%;background:var(--accent);border:2px solid #0f1a22;box-shadow:0 0 10px rgba(110,231,255,.6)}
+      /* main */
+      #wrap{position:relative}
+      #view{display:block;width:100vw;height:calc(100vh - 56px);background:linear-gradient(180deg,#0b1118,#0c121a)}
+      /* circular radar */
+      #radar{
+        position:absolute; left:16px; bottom:16px; width:210px;height:210px;
+        border-radius:50%; border:1px solid var(--line); background:radial-gradient(140px 140px at 50% 50%, #0e1621, #0b1219);
+        overflow:hidden; z-index:3;
+      }
+      /* health + money card */
+      #stats{
+        position:absolute; right:16px; bottom:16px; width:240px;
+        background:rgba(17,26,36,.92); border:1px solid var(--line); border-radius:12px; padding:12px; backdrop-filter: blur(6px);
+        box-shadow:0 10px 30px rgba(0,0,0,.45); z-index:4;
+      }
+      #hpbar{height:12px; background:#0f1a22; border:1px solid #223348; border-radius:999px; overflow:hidden; margin-top:6px;}
+      #hpfill{height:100%; width:100%; background:linear-gradient(90deg,#79f7b1,#4be39e); box-shadow:0 0 14px rgba(121,247,177,.5) inset;}
+      #moneyWrap{display:flex; align-items:center; gap:8px}
+      #moneyIcon{width:10px;height:10px;border-radius:50%; background:var(--money); box-shadow:0 0 8px rgba(255,216,107,.6)}
+      #money{font-weight:800; color:var(--money); font-size:22px; letter-spacing:.02em}
+      #hint{
+        position:absolute; left:50%; transform:translateX(-50%); bottom:16px; color:var(--muted); font-size:12px; opacity:.9;
+        background:rgba(15,22,32,.75); border:1px solid var(--line); padding:8px 10px; border-radius:10px; backdrop-filter: blur(6px);
+        z-index:2;
+      }
+      /* reticle */
+      .reticle{position:absolute; inset:0; pointer-events:none; z-index:1}
+      .reticle:before,.reticle:after{
+        content:""; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+        width:18px; height:18px; border:1px solid #2a394d; border-radius:50%
+      }
+      .reticle:after{width:2px;height:2px;border-radius:50%; background:#ff5d5d; box-shadow:0 0 10px rgba(255,93,93,.8)}
+    </style>
+  </head>
+  <body>
+    <div id="hud">
+      <div class="kv"><div class="tag">REGION</div><div class="val" id="region">-</div></div>
+      <div class="kv"><div class="tag">TICK</div><div class="val" id="tick">0</div></div>
+      <div class="kv"><div class="tag">PLAYERS</div><div class="val" id="players">0</div></div>
+      <div class="kv"><div class="tag">FPS</div><div class="val" id="fps">0</div></div>
+      <div id="right">
+        <input id="name" placeholder="player id (optional)" />
+        <button id="rename">Join / Set</button>
+        <label class="tag">ZOOM</label><input id="zoom" type="range" min="0.5" max="3.0" step="0.05" value="1.2" />
+      </div>
+    </div>
+
+    <div id="wrap">
+      <canvas id="view"></canvas>
+      <div id="radar"><canvas id="radarCanvas" width="210" height="210"></canvas></div>
+
+      <div id="stats">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div class="tag">HEALTH</div>
+          <div id="moneyWrap"><div id="moneyIcon"></div><div id="money">$ <span id="moneyVal">9000</span></div></div>
+        </div>
+        <div id="hpbar"><div id="hpfill" style="width:100%"></div></div>
+        <div class="tag" style="margin-top:6px">Armor: <span class="val">Light</span></div>
+      </div>
+
+      <div id="hint">Move: <b>W/A/S/D</b> or arrows • Your icon is <b>red</b> • Scroll to zoom</div>
+      <div class="reticle"></div>
+    </div>
+
+    <script>
+      // ====== canvas sizing ======
+      const view = document.getElementById('view'); const vctx = view.getContext('2d');
+      let VW, VH; function resize(){ view.width = innerWidth; view.height = innerHeight - 56; VW=view.width; VH=view.height; }
+      addEventListener('resize', resize); resize();
+
+      // ====== world + camera ======
+      const WORLD_W=100, WORLD_H=100;
+      const CAMERA={ x:WORLD_W/2, y:WORLD_H/2, zoom:1.2 };
+
+      // mouse-wheel zoom (clamped)
+      addEventListener('wheel', (e)=>{
+        const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+        const delta = Math.sign(e.deltaY);
+        CAMERA.zoom = clamp(CAMERA.zoom * (delta>0 ? 0.9 : 1.1), 0.5, 3.0);
+        document.getElementById('zoom').value = CAMERA.zoom.toFixed(2);
+      }, {passive:true});
+
+      // ====== static HUD values ======
+      let HEALTH=100, MONEY=9000;
+      document.getElementById('moneyVal').textContent = MONEY;
+      document.getElementById('hpfill').style.width = HEALTH + '%';
+
+      // ====== state ======
+      const STATE = { players:new Map(), tick:0 };
+      let myId=null;
+
+      // ====== colors ======
+      const palette = [
+        "#e74c3c","#3498db","#f1c40f","#2ecc71","#9b59b6","#1abc9c","#e67e22",
+        "#e84393","#00cec9","#fdcb6e","#55efc4","#74b9ff","#a29bfe","#ffeaa7",
+        "#fab1a0","#81ecec","#6c5ce7","#fd79a8"
+      ];
+      const idToColor = new Map();
+      function hashId(id){ let h=0; for(let i=0;i<id.length;i++) h=(h*31 + id.charCodeAt(i))|0; return h>>>0; }
+      function colorFor(id){ if(id===myId) return "#ff4d4d"; if(!idToColor.has(id)) idToColor.set(id, palette[ hashId(id) % palette.length ]); return idToColor.get(id); }
+      const lerp=(a,b,t)=>a+(b-a)*t;
+      const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+
+      // ====== websocket to gateway ======
+      const ws = new WebSocket(`ws://${location.host}`);
+      ws.onmessage = (ev)=>{
+        const msg = JSON.parse(ev.data);
+        if (msg.type==="hello"){ myId = msg.playerId; document.getElementById('region').textContent = msg.regionPort; }
+        else if (msg.type==="ack" && msg.op==="rename"){ myId = msg.playerId; }
+        else if (msg.type==="snapshot"){
+          STATE.tick = msg.tick; document.getElementById('tick').textContent = msg.tick;
+          for(const p of STATE.players.values()) p.seen=false;
+          for(const p of msg.players){
+            let e = STATE.players.get(p.id);
+            if(!e){ e={x:p.x,y:p.y,px:p.x,py:p.y,tickSeen:msg.tick,seen:true}; STATE.players.set(p.id,e); }
+            else { e.px=e.x; e.py=e.y; e.x=p.x; e.y=p.y; e.tickSeen=msg.tick; e.seen=true; }
+          }
+          for(const [id,p] of [...STATE.players]) if(!p.seen) STATE.players.delete(id);
+          document.getElementById('players').textContent = STATE.players.size;
+        }
+      };
+      document.getElementById('rename').onclick = () => {
+        const desired = document.getElementById('name').value.trim();
+        if (desired) {
+          ws.send(JSON.stringify({ type: 'rename', playerId: desired }));
+        }
+      };
+
+      // ====== inputs ======
+      const keys=new Set();
+      addEventListener('keydown',e=>{
+        const k=e.key.toLowerCase();
+        if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){ keys.add(k); e.preventDefault(); }
+      });
+      addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+      function inputVector(){
+        let dx=0,dy=0;
+        if(keys.has('a')||keys.has('arrowleft')) dx-=1;
+        if(keys.has('d')||keys.has('arrowright')) dx+=1;
+        if(keys.has('w')||keys.has('arrowup')) dy+=1;
+        if(keys.has('s')||keys.has('arrowdown')) dy-=1;
+        const len=Math.hypot(dx,dy)||1; return {dx:dx/len, dy:dy/len};
+      }
+      setInterval(() => {
+        if (!myId) return;
+        const v = inputVector();
+        ws.send(JSON.stringify({ type:'input', dx:v.dx, dy:v.dy }));
+      }, 50);
+
+      document.getElementById('zoom').oninput=e=>{ CAMERA.zoom=Number(e.target.value); };
+
+      // ====== camera & transforms ======
+      function updateCamera(){
+        const me=STATE.players.get(myId); if(!me) return;
+        CAMERA.x=lerp(CAMERA.x, me.x, 0.12);
+        CAMERA.y=lerp(CAMERA.y, me.y, 0.12);
+        CAMERA.x=clamp(CAMERA.x, 0 + 50/CAMERA.zoom, 100 - 50/CAMERA.zoom);
+        CAMERA.y=clamp(CAMERA.y, 0 + 50/CAMERA.zoom, 100 - 50/CAMERA.zoom);
+      }
+      function worldToScreen(x,y){
+        const base = 1.05; // generous base scale
+        const scale=(Math.min(VW,VH)*base)/100 * CAMERA.zoom;
+        const cx=VW/2, cy=VH/2;
+        return [cx+(x-CAMERA.x)*scale, cy-(y-CAMERA.y)*scale, scale];
+      }
+
+      // ====== MAP SHAPE ======
+      // Put your image at: viewer/public/map_shape.png
+      // Non‑transparent pixels will be tinted to pure white.
+      const mapImage = new Image();
+      mapImage.src = '/map_shape.png';
+
+      function drawMapFrame(){
+        const [sx0,sy0]=worldToScreen(0,0), [sx1,sy1]=worldToScreen(100,100);
+        const x=Math.min(sx0,sx1), y=Math.min(sy0,sy1);
+        const w=Math.abs(sx1-sx0), h=Math.abs(sy1-sy0);
+
+        if (mapImage.complete && mapImage.naturalWidth){
+          // draw the PNG scaled into world rect
+          vctx.save();
+          // draw original image
+          vctx.drawImage(mapImage, x, y, w, h);
+          // tint to white (preserve alpha)
+          vctx.globalCompositeOperation = 'source-in';
+          vctx.fillStyle = '#ffffff';
+          vctx.fillRect(x, y, w, h);
+          vctx.restore();
+
+          // add a subtle outer shadow so it sits on the background
+          vctx.save();
+          vctx.shadowColor='rgba(0,0,0,.55)';
+          vctx.shadowBlur=22;
+          vctx.strokeStyle='#ffffff';
+          vctx.lineWidth=2;
+          vctx.strokeRect(x, y, w, h); // outer bounds—optional
+          vctx.restore();
+        } else {
+          // fallback: strong square frame if image not loaded yet
+          vctx.save();
+          vctx.strokeStyle='#3b516b'; vctx.lineWidth=8;
+          vctx.shadowColor='rgba(0,0,0,.7)'; vctx.shadowBlur=22;
+          vctx.strokeRect(x,y,w,h);
+          vctx.restore();
+        }
+      }
+
+      // ====== radar (COD/VAL style) ======
+      const rcv=document.getElementById('radarCanvas'); const rctx=rcv.getContext('2d'); const R=rcv.width/2;
+      function drawRadar(){
+        rctx.clearRect(0,0,rcv.width,rcv.height);
+        rctx.strokeStyle='#1f2b3a'; rctx.lineWidth=2;
+        for(let i=1;i<=3;i++){ rctx.beginPath(); rctx.arc(R,R, R*(i/3), 0, Math.PI*2); rctx.stroke(); }
+        rctx.strokeStyle='#162233'; rctx.lineWidth=1;
+        rctx.beginPath(); rctx.moveTo(R,8); rctx.lineTo(R,rcv.height-8); rctx.moveTo(8,R); rctx.lineTo(rcv.width-8,R); rctx.stroke();
+        rctx.fillStyle='#7f99b5'; rctx.font='bold 11px system-ui'; rctx.textAlign='center';
+        rctx.fillText('N', R, 12); rctx.fillText('S', R, rcv.height-6); rctx.fillText('W', 12, R+4); rctx.fillText('E', rcv.width-12, R+4);
+
+        const me=STATE.players.get(myId);
+        const scale=(R-12)/Math.max(WORLD_W, WORLD_H);
+        for(const [id,p] of STATE.players){
+          const dx=(me? p.x-me.x : p.x-WORLD_W/2);
+          const dy=(me? p.y-me.y : p.y-WORLD_H/2);
+          const rx=R + dx*scale, ry=R - dy*scale;
+          if(Math.hypot(rx-R,ry-R) > R-10) continue;
+          rctx.fillStyle = colorFor(id);
+          rctx.beginPath(); rctx.arc(rx, ry, (id===myId?4:3), 0, Math.PI*2); rctx.fill();
+          if(id===myId){ rctx.strokeStyle='rgba(255,77,77,.9)'; rctx.lineWidth=2; rctx.beginPath(); rctx.arc(rx,ry,6,0,Math.PI*2); rctx.stroke(); }
+        }
+      }
+
+      // ====== main render ======
+      function updateCameraAndDraw(){
+        updateCamera();
+
+        // background
+        vctx.clearRect(0,0,VW,VH);
+        const bg=vctx.createRadialGradient(VW*.5,VH*.45,50, VW*.5,VH*.45, Math.max(VW,VH)*.7);
+        bg.addColorStop(0,'#0f1720'); bg.addColorStop(1,'#0a0e14');
+        vctx.fillStyle=bg; vctx.fillRect(0,0,VW,VH);
+
+        // draw map shape (white)
+        drawMapFrame();
+
+        // players
+        for(const [id,p] of STATE.players){
+          const alpha=0.22, ix=lerp(p.px,p.x,alpha), iy=lerp(p.py,p.y,alpha);
+          const [sx,sy]=worldToScreen(ix,iy);
+          const color=colorFor(id);
+          vctx.shadowColor = (id===myId) ? 'rgba(255,77,77,0.9)' : 'rgba(150,180,220,0.35)';
+          vctx.shadowBlur = (id===myId) ? 20 : 8;
+          vctx.fillStyle = color;
+          vctx.beginPath(); vctx.arc(sx,sy, 6*CAMERA.zoom, 0, Math.PI*2); vctx.fill();
+          vctx.shadowBlur=0;
+
+          if(id===myId){
+            vctx.fillStyle='rgba(255,220,220,0.95)'; vctx.font='12px system-ui'; vctx.textAlign='center';
+            vctx.fillText(id, sx, sy-14);
+          }
+        }
+
+        drawRadar();
+        requestAnimationFrame(updateCameraAndDraw);
+      }
+      // FPS counter
+      let last=performance.now(), fps=0;
+      function tickFPS(now){
+        const dt=(now-last)/1000; last=now; fps=fps?fps*0.9+(1/dt)*0.1:(1/dt);
+        document.getElementById('fps').textContent = (fps|0);
+        requestAnimationFrame(tickFPS);
+      }
+      requestAnimationFrame(updateCameraAndDraw);
+      requestAnimationFrame(tickFPS);
+    </script>
+  </body>
+</html>
